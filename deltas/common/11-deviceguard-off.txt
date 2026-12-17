@@ -1,0 +1,134 @@
+; ----------------------------------------------------------------------
+; Delta chung (deltas\common) - ap cho MOI goi baseline va MOI mode.
+; LGPO text -> ap bang LGPO /t sau cac GPO cua Microsoft, nen GHI DE baseline.
+;
+;  TAT VIRTUALIZATION BASED SECURITY (VBS) VA KERNEL DMA PROTECTION
+;
+; LY DO: su co that tren Windows Server 2022 (2026-12). Sau khi ap baseline,
+; may khong khoi dong / hoat dong binh thuong duoc nua va phai sua tay bang
+; FIX-ONLINE.CMD (reg add DeviceGuard=0 + bcdedit hypervisorlaunchtype off).
+;
+; DAY KHONG PHAI LOI CUA TOOLKIT. Chinh Microsoft canh bao trong phan Explain
+; cua khoa chinh sach "Turn On Virtualization Based Security" (doc duoc trong
+; baseline_template\<goi>\GPOs\{GUID}\gpreport.xml):
+;
+;   "Warning: All drivers on the system must be compatible with this feature
+;    or the system may crash. Ensure that this policy setting is only
+;    deployed to computers which are known to be compatible."
+;
+;   "Devices without the UEFI Memory Attributes Table may have firmware that
+;    is incompatible with Virtualization Based Protection of Code Integrity
+;    which in some cases can lead to crashes or data loss."
+;
+;   "The 'Enabled with UEFI lock' option ensures that [Credential Guard]
+;    cannot be disabled remotely. In order to disable the feature, you must
+;    set the Group Policy to 'Disabled' as well as remove the security
+;    functionality from each computer, WITH A PHYSICALLY PRESENT USER, in
+;    order to clear configuration persisted in UEFI."
+;
+; Microsoft dat VBS vao RIENG mot GPO ("... Credential Guard" / "... Domain
+; Controller Virtualization Based Security") chinh vi no phu thuoc phan cung
+; va KHONG danh cho moi may.
+;
+; CACH KHAC, SACH HON, cho may dung moi: bo han GPO do thay vi ghi de o day
+;     .\ApplyBaselinev2.ps1 -Exclude 'Credential Guard','Virtualization Based Security'
+;     .\Export-GpoBackup.ps1 -Exclude 'Credential Guard','Virtualization Based Security'
+; Hai GPO do CHI chua dung 6 khoa DeviceGuard duoi day, nen bo ca GPO khong
+; mat them thu gi khac.
+;
+; MAY DA BI UEFI LOCK ROI THI DELTA NAY KHONG DU. Policy chi ngan lan sau;
+; phan da ghi vao UEFI phai xoa tai cho (xem FIX-ONLINE.CMD + bcdedit).
+;
+; KHI NAO NEN BAT LAI: tren phan cung DA KIEM CHUNG la tuong thich (co UEFI
+; Memory Attributes Table, Secure Boot, IOMMU/VT-d, va moi driver kernel deu
+; tuong thich HVCI). Kiem tra trang thai bang:
+;     Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard `
+;                     -ClassName Win32_DeviceGuard
+; Bat lai = xoa file nay (hoac comment het), roi chay lai baseline.
+; ----------------------------------------------------------------------
+
+; [COMMON-10] "Turn On Virtualization Based Security" = Disabled
+;   Baseline dat = 1 (Enabled). Day la cong tac CHA: dat 0 thi VBS khong bat,
+;   nen HVCI / Credential Guard / Secure Launch deu khong chay theo.
+;   MAT GI: khong con hypervisor cach ly -> mat toan bo nhom bao ve VBS ben duoi.
+Computer
+Software\Policies\Microsoft\Windows\DeviceGuard
+EnableVirtualizationBasedSecurity
+DWORD:0
+
+; [COMMON-11] "Virtualization Based Protection of Code Integrity" = Disabled
+;   Baseline dat = 1 ("Enabled with UEFI lock"). 0 = Disabled (Microsoft ghi ro
+;   trong Explain). Dat tuong minh 0 chu khong xoa khoa, de no CHU DONG tat
+;   HVCI tren may truoc do da bat ma chua bi UEFI lock.
+;   MAT GI: mat HVCI (Memory Integrity). Driver kernel khong ky / khong hop le
+;   co the nap lai duoc -> rootkit kernel de song hon.
+;   DOI LAI: day chinh la khoa hay lam sap may nhat khi co driver khong tuong thich.
+Computer
+Software\Policies\Microsoft\Windows\DeviceGuard
+HypervisorEnforcedCodeIntegrity
+DWORD:0
+
+; [COMMON-12] "Credential Guard Configuration" = Disabled
+;   Baseline: Member Server + Windows 11 dat = 1 ("Enabled with UEFI lock");
+;   Domain Controller da la 0 san (Credential Guard khong ho tro tren DC).
+;   MAT GI: LSASS khong con chay trong VTL1 -> lay duoc NTLM hash / Kerberos TGT
+;   tu bo nho bang mimikatz, tuc la mo lai duong pass-the-hash / pass-the-ticket.
+;   DAY LA MAT MAT AN NINH LON NHAT trong file nay - xem phan "BU LAI" ben duoi.
+Computer
+Software\Policies\Microsoft\Windows\DeviceGuard
+LsaCfgFlags
+DWORD:0
+
+; [COMMON-13] "Secure Launch Configuration" -> Not Configured
+;   Baseline dat = 1 (Enabled). Secure Launch (System Guard / DRTM) doi phan
+;   cung rat kho tinh (Intel TXT / AMD SKINIT); tren VM va server doi cu no la
+;   nguyen nhan treo boot pho bien nhat trong nhom nay.
+;   Dung DELETE (= Not Configured) thay vi mot gia tri so: Explain cua Microsoft
+;   ghi "The 'Not Configured' setting is the default". Voi [COMMON-10] = 0 thi
+;   Secure Launch khong the bat len duoc nua.
+;   MAT GI: khong con do tin cay boot chain do phan cung bao dam (DRTM).
+Computer
+Software\Policies\Microsoft\Windows\DeviceGuard
+ConfigureSystemGuardLaunch
+DELETE
+
+; [COMMON-14] Cac tuy chon con cua chinh sach VBS -> Not Configured
+;   Chi don dep cho sach: voi [COMMON-10] = 0 thi chung vo nghia. Xoa de
+;   gpedit khong hien mot chinh sach "Disabled" nhung van con tuy chon con.
+Computer
+Software\Policies\Microsoft\Windows\DeviceGuard
+RequirePlatformSecurityFeatures
+DELETE
+
+Computer
+Software\Policies\Microsoft\Windows\DeviceGuard
+HVCIMATRequired
+DELETE
+
+; Chi co trong goi Windows 11 (MSFT Windows 11 24H2 - Credential Guard).
+; LGPO bo qua khoa khong ton tai nen de o day van an toan cho goi Server.
+Computer
+Software\Policies\Microsoft\Windows\DeviceGuard
+MachineIdentityIsolation
+DELETE
+
+Computer
+Software\Policies\Microsoft\Windows\DeviceGuard
+ConfigureKernelShadowStacksLaunch
+DELETE
+
+; [COMMON-15] "Enumeration policy for external devices incompatible with
+;   Kernel DMA Protection" -> Not Configured
+;   Baseline dat = 0 ("Block all") trong CAC GPO CHINH (Member Server /
+;   Domain Controller / Windows 11 - Computer), nen KHONG the bo bang -Exclude
+;   -> bat buoc phai ghi de o day.
+;   Kernel DMA Protection can IOMMU + firmware ho tro; tren may/VM khong ho tro,
+;   "Block all" chan thiet bi DMA ngoai (Thunderbolt dock, PCIe hot-plug).
+;   MAT GI: mat hang rao chong tan cong DMA qua cong ngoai (vi du DMA attack
+;   bang Thunderbolt luc may dang khoa man hinh).
+;   BU LAI: tren server that, cong Thunderbolt/PCIe ngoai thuong khong co hoac
+;   nam trong phong may co kiem soat vao ra -> rui ro con lai thap.
+Computer
+Software\Policies\Microsoft\Windows\Kernel DMA Protection
+DeviceEnumerationPolicy
+DELETE

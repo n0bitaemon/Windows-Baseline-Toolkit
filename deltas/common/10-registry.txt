@@ -4,19 +4,64 @@
 ; LGPO text -> ap bang LGPO /t sau cac GPO cua Microsoft.
 ; ----------------------------------------------------------------------
 
-; [COMMON-01] Device Installation Restrictions:
-;   "Prevent installation of devices not described by other policy settings" = Enabled
-;   Computer Config > Administrative Templates > System > Device Installation >
-;   Device Installation Restrictions. Baseline cua Microsoft khong cau hinh (NEW).
-Computer
-Software\Policies\Microsoft\Windows\DeviceInstall\Restrictions
-DenyUnspecified
-DWORD:1
+; ======================================================================
+;  DEVICE INSTALLATION RESTRICTIONS
+;  Computer Config > Administrative Templates > System > Device Installation
+;  > Device Installation Restrictions
+;
+;  CANH BAO (su co that, Windows Server 2022, 2026-12):
+;  Khoa chinh sach nay da lam may khong cai duoc driver va phai sua tay.
+;  Doc ky phan [COMMON-01] truoc khi bat lai.
+; ======================================================================
 
-; [COMMON-02] Device Installation Restrictions:
-;   "Prevent installation of removable devices" = Enabled
-;   Cung nhanh chinh sach tren. Baseline cua Microsoft khong cau hinh (NEW).
+; [COMMON-01] "Prevent installation of devices not described by other
+;   policy settings" = Enabled  ->  DA TAT (commented out).
+;
+;   VI SAO TAT:
+;   Khoa nay chan cai DAT CA thiet bi nao khong duoc mot chinh sach
+;   "Allow installation of devices ..." khac cho phep. No khong go thiet bi
+;   dang chay, nhung bat cu luc nao Windows can CAI LAI driver - them dia,
+;   doi card mang, Windows Update thay driver, khoi phuc snapshot VM,
+;   doi the he phan cung cua VM - thi thiet bi do se KHONG cai duoc.
+;   PnP luc khoi dong chay bang quyen SYSTEM chu khong phai admin tuong tac,
+;   nen AllowAdminInstall ben duoi KHONG cuu duoc truong hop nay.
+;
+;   BAT LAI THE NAO CHO AN TOAN:
+;   1. Liet ke day du Device Class GUID / Device ID ma may that su can
+;      (storage controller, NIC, GPU, chipset, TPM, agent giam sat...):
+;          Get-PnpDevice -Status OK | Select-Object FriendlyName, ClassGuid, InstanceId
+;   2. Khai bao chung bang "Allow installation of devices that match any of
+;      these device IDs" / "... device setup classes":
+;          Software\Policies\Microsoft\Windows\DeviceInstall\Restrictions\AllowDeviceIDs
+;          Software\Policies\Microsoft\Windows\DeviceInstall\Restrictions\AllowDeviceClasses
+;   3. Thu tren MOT may test, reboot it nhat 2 lan, kiem tra Device Manager
+;      khong co thiet bi loi, roi moi bo dau ';' o 4 dong duoi.
+;
+;Computer
+;Software\Policies\Microsoft\Windows\DeviceInstall\Restrictions
+;DenyUnspecified
+;DWORD:1
+
+; [COMMON-02] "Prevent installation of removable devices" = Enabled
+;   Baseline cua Microsoft khong cau hinh (NEW).
+;   Giu lai: day moi la khoa chan USB storage / thiet bi thao roi - tuc la
+;   phan loi ich an ninh that su (chong lay cap du lieu va lay nhiem qua USB).
+;   No KHONG chan thiet bi gan trong, nen rui ro thap hon [COMMON-01] nhieu.
+;   LUU Y: mot so o dia NVMe/SATA hot-plug tu bao la "removable". Neu may co
+;   o dia nhu vay thi phai allow-list chung (buoc 1-2 o tren).
 Computer
 Software\Policies\Microsoft\Windows\DeviceInstall\Restrictions
 DenyRemovableDevices
+DWORD:1
+
+; [COMMON-03] "Allow administrators to override Device Installation
+;   Restriction policies" = Enabled                              <- THEM MOI
+;   Van an toan: cho phep thanh vien Administrators cai thiet bi bang tay du
+;   cac khoa Deny* o tren. Khong co khoa nay thi khi mot thiet bi bi chan,
+;   NGAY CA ADMIN cung khong go duoc tu trong Windows.
+;   Danh doi: admin (hoac ma doc chay duoi quyen admin) cai duoc USB bi chan
+;   -> chap nhan duoc, vi ke tan cong da co quyen admin thi da thua roi.
+Computer
+Software\Policies\Microsoft\Windows\DeviceInstall\Restrictions
+AllowAdminInstall
 DWORD:1

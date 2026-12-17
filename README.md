@@ -146,6 +146,44 @@ Vì chỉ đọc file trong `baseline_template\` và `deltas\`, chế độ này
 
 Report `*_scriptcheck_*.txt` có thêm 2 dòng header là `Baseline` và `Mode`. Thư mục `policy_rules\` không còn cần cho v2.
 
+## Export-GpoBackup.ps1 — xuất bộ GPO để import vào domain
+
+`ApplyBaselinev2.ps1` áp baseline ở **local**. Để đưa baseline vào **domain**, GPMC chỉ nhận **GPO backup folder**, không nhận file `.PolicyRules`. Script này đóng gói một thư mục duy nhất chứa **đủ mọi GPO cần import cho đúng role**:
+
+- các GPO baseline của Microsoft thuộc role đó, **copy nguyên vẹn** từ `baseline_template\<gói>\GPOs\`;
+- **GPO delta** của tổ chức, build từ `deltas\`;
+- `manifest.xml` sinh lại cho đúng tập GPO có trong thư mục → GPMC *Import Settings* liệt kê đầy đủ;
+- `Import-AllGpos.ps1` — import tất cả, đúng thứ tự, trong một lệnh.
+
+Bộ GPO của từng role được chọn bằng **đúng logic của `ApplyBaselinev2.ps1`**, nên bộ GPO import vào domain **giống** bộ GPO áp ở local.
+
+```powershell
+.\Export-GpoBackup.ps1 -List                                   # xem GPO + delta theo từng role
+.\Export-GpoBackup.ps1                                         # chọn gói + role qua menu
+.\Export-GpoBackup.ps1 -Baseline WindowsServer2022 -Mode server-dc
+.\Export-GpoBackup.ps1 -All                                    # mọi gói x role domain
+.\Export-GpoBackup.ps1 -Mode server-dc -Exclude 'Credential Guard','BitLocker'
+.\Export-GpoBackup.ps1 -Mode server-dc -DeltaOnly              # chỉ GPO delta, không copy GPO Microsoft
+```
+
+Kết quả trong `exports\gpo\<gói>_<mode>\`:
+
+| Mục | Nội dung |
+|---|---|
+| `{GUID}\` (nhiều) | GPO baseline của Microsoft, copy **byte-for-byte**, không sửa gì |
+| `{GUID}\` (một) | GPO delta: `registry.pol`, `GptTmpl.inf`, `audit.csv` + `Backup.xml` / `bkupInfo.xml` |
+| `manifest.xml` | danh mục backup cho GPMC, phủ đúng tập `{GUID}` có mặt |
+| `Import-AllGpos.ps1` | import tất cả (có `-WhatIf`), baseline trước, delta **cuối cùng** |
+| `BUILD-INFO.txt` | nguồn delta, payload, kết quả self-check, hướng dẫn import |
+
+Chỉ hỗ trợ mode **domain-joined** (`client-domain`, `server-member`, `server-dc`); các mode `*-nondomain` bị từ chối vì domain GPO chỉ tới máy đã join domain.
+
+Sau khi import, **link GPO delta ở Link Order 1** (ưu tiên cao nhất) để nó ghi đè baseline — giống thứ tự áp ở local.
+
+> **Bắt buộc kiểm tra trước khi dùng thật.** `registry.pol` do `LGPO.exe` của Microsoft sinh (script tự kiểm lại bằng `LGPO /parse`), nhưng `Backup.xml` / `GptTmpl.inf` / `audit.csv` / `manifest.xml` do script này sinh. Một `Backup.xml` sai **không báo lỗi khi import** — GPMC báo thành công rồi **âm thầm bỏ setting**. Vì vậy luôn import GPO delta vào một GPO rác trong domain test trước, chạy `Get-GPOReport … -ReportType Html` và đối chiếu từng setting với `exports\<gói>_<mode>_delta_report.txt`. Các GPO baseline không cần bước này: chúng là file của Microsoft, copy nguyên vẹn.
+
+Script **không đọc và không sửa** policy của máy đang chạy, và **không cần quyền Administrator** (chỉ cần `LGPO.exe` trong `.\LGPO\`).
+
 ## Lưu trữ
 
 Nén và lưu trữ folder output `audit_<BASE>/` để phục vụ hậu kiểm.

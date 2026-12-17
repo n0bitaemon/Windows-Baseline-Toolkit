@@ -30,6 +30,27 @@ File có đuôi khác (`.md`, `.example`, …) bị bỏ qua. Xem mẫu trong `c
 - **LGPO text:** mỗi mục gồm 4 dòng liên tiếp `Computer|User` / key / value / action. Action có thể là `DWORD:n`, `SZ:text`, …, `DELETE` (đưa về Not configured), `DELETEALLVALUES`, `CLEAR`. Cú pháp đầy đủ nằm trong `LGPO\LGPO.pdf`.
 - **INF:** khi ghi một User Right, toàn bộ danh sách của quyền đó sẽ bị **thay thế**. Nên dùng SID (`*S-1-5-32-544`) thay vì tên nhóm, để báo cáo so sánh đúng với baseline.
 
+## Delta tắt tính năng phụ thuộc phần cứng
+
+`common\11-deviceguard-off.txt` **tắt** VBS / HVCI / Credential Guard / Secure Launch và đưa Kernel DMA Protection về Not Configured.
+
+Lý do: sự cố thật trên Windows Server 2022 (12/2026) — sau khi áp baseline, máy không hoạt động bình thường được nữa và phải sửa tay (`reg add …DeviceGuard…=0` + `bcdedit /set hypervisorlaunchtype off`). Chính Microsoft cảnh báo trong phần *Explain* của khoá "Turn On Virtualization Based Security": *"All drivers on the system must be compatible with this feature or the system may crash"*, và *"Enabled with UEFI lock" chỉ gỡ được khi **có người ngồi tại máy***.
+
+Microsoft tách VBS ra **GPO riêng** (`… Credential Guard`, `… Domain Controller Virtualization Based Security`) đúng vì nó phụ thuộc phần cứng. Hai GPO đó chỉ chứa 6 khoá DeviceGuard, nên với máy dựng mới có thể **bỏ hẳn GPO** thay vì ghi đè:
+
+```powershell
+.\ApplyBaselinev2.ps1  -Exclude 'Credential Guard','Virtualization Based Security'
+.\Export-GpoBackup.ps1 -Exclude 'Credential Guard','Virtualization Based Security'
+```
+
+Kernel DMA Protection thì **không** bỏ được bằng `-Exclude` (nó nằm trong GPO chính `Member Server` / `Domain Controller` / `Windows 11 - Computer`) → bắt buộc ghi đè bằng delta.
+
+Khi có phần cứng đã kiểm chứng tương thích, **xoá file này** rồi chạy lại baseline. Kiểm tra trạng thái thực tế:
+
+```powershell
+Get-CimInstance -Namespace root\Microsoft\Windows\DeviceGuard -ClassName Win32_DeviceGuard
+```
+
 ## Mỗi lần chạy: delta_report_<BASE>.txt
 
 Script so từng mục delta với baseline đã chọn và đánh trạng thái:
